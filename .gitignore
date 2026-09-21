@@ -1,0 +1,13 @@
+# Raw Sentinel-2 downloads (~3.8 GB) — reproducible via scripts/fetch_manifest.py
+# + scripts/chunked_download.py, see data_sources.md. Never commit these.
+data/raw/
+data/tiles/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editor
+.DS_Store
+.ipynb_checkpoints/
