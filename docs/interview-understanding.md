@@ -16,6 +16,25 @@ winter crops; early June is post-harvest. The point is to map the spatial
 pattern of greenness change between a vegetated season and a largely
 non-vegetated one — not to identify crops or estimate yield.
 
+## Did you have to correct the reflectance scaling?
+
+No — but only because of which archive I used, and that distinction matters.
+Sentinel-2 processing baseline 04.00+ applies a BOA_ADD_OFFSET of −1000, and
+an *additive* offset does not cancel in a normalised difference: with offset c,
+(N−R)/(N+R+2c) ≠ (N−R)/(N+R). Only the multiplicative 0.0001 scale cancels.
+These scenes are baseline 05.11, so the offset is in play in general — but the
+AWS Earth Search `sentinel-cogs` archive publishes the imagery with the offset
+already applied (`earthsearch:boa_offset_applied = true`), so the stored DN are
+already offset-corrected and the DN ratio is the correct NDVI.
+
+I checked this against the data rather than trusting either reading: subtracting
+a further −1000 gives negative red reflectance over SCL-vegetation pixels
+(median red DN 710 → −2.9%), which is impossible, while reading them as-is
+gives red 7.1% / NIR 32.4% over vegetation and red 15.2% / NIR 28.7% over bare
+soil — textbook values. The same code against raw .SAFE products or Copernicus
+Data Space would be wrong, so anyone reusing it must check
+`raster:bands.offset` first.
+
 ## What data did you use, and why?
 
 - **Sentinel-2 Level-2A** (atmospherically corrected surface reflectance):
@@ -41,13 +60,40 @@ the 10 m grid, then used `rasterio.warp.reproject` with nearest-neighbour
 resampling, with the destination shape/transform/CRS taken from the exact
 B04/B08 window — so no off-by-one pixel shift is possible.
 
+## Why are the two dates from different satellites?
+
+They are: March is Sentinel-2A, June is Sentinel-2B. That is a real caveat and
+I flag it rather than waiting to be asked. The two MSI instruments are
+near-identical by design but their red and NIR spectral response functions
+differ slightly, so a small part of the measured NDVI difference is
+instrument-related rather than surface-related — published inter-comparisons
+put it well under 0.01, small against the −0.204 mean change here, but not
+zero. I applied no cross-sensor harmonisation. A like-for-like version would
+use two dates from the same satellite.
+
 ## What masking did you apply, and why?
 
-Kept SCL classes 2 (dark area), 4 (vegetation), 5 (bare soil), 6 (water),
-7 (unclassified); excluded 0 (no data), 1 (saturated/defective), 3 (cloud
-shadow), 8/9 (clouds), 10 (cirrus), 11 (snow). Even though scenes were
-cloud-free, masking guarantees no cloud shadow or defective pixel contaminates
-NDVI.
+Two masks. First, SCL classes: kept 2 (dark area), 4 (vegetation), 5 (bare
+soil), 6 (water), 7 (unclassified); excluded 0 (no data), 1
+(saturated/defective), 3 (cloud shadow), 8/9 (clouds), 10 (cirrus), 11 (snow).
+Even though the scenes were cloud-free, masking guarantees no cloud shadow or
+defective pixel contaminates NDVI.
+
+Second, **band NoData**: Sentinel-2 L2A uses DN 0 as the band NoData value, so
+I require B04 > 0 and B08 > 0 as well. The SCL mask cannot do this job on its
+own, because SCL is 20 m: a 10 m pixel with zero reflectance can sit inside a
+20 m cell labelled vegetation or bare soil and slip through. A pixel with
+red = 0 evaluates to NDVI = exactly 1.0, which is missing data wearing the
+costume of maximum vegetation. In this district it affected 12 pixels out of
+33.4 million — negligible for the means, but the reported min/max were
+−1.0 and +1.0, i.e. artefacts rather than measurements, and now read
+−0.9879 and +0.9997.
+
+One honest note on what "water" costs: keeping SCL class 6 means canals and
+ponds contribute their strongly negative NDVI to the district statistics and
+inflate the "bare / very low" class. I kept them because removing water would
+quietly drop real surface area from a district-wide summary, but the class
+percentages are therefore for all land *and water* inside the district.
 
 ## How did you download 24 large files reliably?
 

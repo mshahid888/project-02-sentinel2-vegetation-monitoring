@@ -1,9 +1,14 @@
-"""Download full band COGs with curl (verified TLS, retry) then process locally.
+"""Download the full band COGs with curl, then process them locally.
 
-Rationale (documented in methodology.md): windowed vsicurl reads through the
-sandbox egress proxy were impractically slow and flaky; full-file download with
-curl uses the platform-verified CA bundle and is fast and reliable. Files land in
-data/raw/ (local only, regenerable, not for git).
+Driven by data/stac_manifest.json (written by scripts/fetch_manifest.py): one
+curl per asset, with retries, for the 24 files (8 scenes x B04/B08/SCL). Files
+land in data/raw/, which is git-ignored and regenerable.
+
+Downloading whole files rather than reading windows remotely keeps the
+processing step reproducible and offline-repeatable, and lets
+scripts/validate_raw.py verify every byte before any analysis runs. For links
+that drop long transfers, scripts/chunked_download.py reads the same manifest
+and fetches each file in resumable 20 MB HTTP Range chunks.
 """
 import json
 import os

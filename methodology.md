@@ -26,6 +26,11 @@ of NDVI change between them.
   `S2B_43RBP_20250608_0_L2A`, `S2B_43RBQ_20250608_0_L2A`,
   `S2B_43RCP_20250608_0_L2A`, `S2B_43RCQ_20250608_0_L2A`. Cloud cover 0.00–0.01%.
 - The four MGRS tiles (43RBP, 43RBQ, 43RCP, 43RCQ) jointly cover the district.
+  Within each date all four scenes come from the same datatake (acquisition
+  times span ~30 s), so there is no multi-orbit mixing inside either mosaic.
+- **The two dates come from different satellites** — March from Sentinel-2A,
+  June from Sentinel-2B. See `limitations.md` for what that means for the
+  difference map.
 - CRS of delivered products: EPSG:32643 (UTM zone 43N). All analysis kept in
   this native CRS; no reprojection was performed.
 
@@ -39,22 +44,24 @@ of NDVI change between them.
 No other bands were downloaded or processed.
 
 ## 5. Data retrieval (implementation note)
-All 24 band files (8 scenes × B04, B08, SCL) were downloaded in full as
-local working copies into `data/raw/`. Direct windowed reads of the remote
-COGs through the sandbox egress proxy proved unreliable (truncated
-responses), so a custom chunked downloader (`scripts/chunked_download.py`)
-fetches each file with HTTP range requests and automatic resume. A corruption
-bug in the first downloader version was fixed during this project: when a
-server ignored a nonzero Range request and returned HTTP 200, the full
-response was appended to the partial file instead of restarting it. The
-fixed version restarts in write mode when this happens and verifies the
-full-response body length against the known remote size. All downloads were
-then validated independently by `scripts/validate_raw.py`, which reads every
-2048-row strip of every TIFF (byte-size match alone is not sufficient — two
-files passed size checks with corrupted tiles during development). The raw
-downloads are excluded from git but fully regenerable from
-`data/raw/download_list.tsv` plus the chunked downloader. See
-`data/README.md`.
+All 24 band files (8 scenes × B04, B08, SCL) were downloaded in full as local
+working copies into `data/raw/`. Two interchangeable downloaders are provided,
+both driven by `data/stac_manifest.json` so they always fetch the same eight
+scenes: `scripts/download_raw.py` (one `curl` per file) and
+`scripts/chunked_download.py` (HTTP Range requests in 20 MB chunks with
+automatic resume, for links that drop long transfers).
+
+The chunked downloader handles one failure mode explicitly: if a server ignores
+a nonzero `Range` request and replies HTTP 200 with the whole body, appending
+that body to an already-partial file would corrupt it into partial + full.
+It therefore restarts the file in write mode in that case and verifies the
+full-response length against the known remote size.
+
+All downloads are then validated independently by `scripts/validate_raw.py`,
+which reads every 2048-row strip of every TIFF. A byte-size match alone is not
+sufficient: a truncated or partially corrupt GeoTIFF opens successfully and only
+fails when its tiles are actually read. The raw downloads are excluded from git
+but fully regenerable — see `data/README.md`.
 
 ## 6. SCL masking
 SCL classes kept: **2** (dark-area pixels), **4** (vegetation), **5** (bare soil),
@@ -67,6 +74,23 @@ but masking was still applied so that any residual cloud shadow, haze or
 defective pixels cannot contaminate NDVI. Class 2 was kept because the study
 area is flat agricultural plain where topographic shadow is negligible, and
 overmasking would needlessly discard valid pixels.
+
+Because cloud cover is ~0.01%, the SCL mask removes almost nothing in practice:
+the March and June valid-pixel sets differ by only 4 pixels out of 33.4 million.
+The masking step is therefore a correctness safeguard here, not a step that
+materially shaped the result — stated plainly so the numbers are not read as
+evidence of heavy cloud screening.
+
+### Band NoData (added alongside the SCL mask)
+Sentinel-2 L2A uses **DN 0 as the band NoData value** (declared as
+`raster:bands.nodata = 0` on the STAC assets), so a pixel is only accepted when
+**both B04 > 0 and B08 > 0**. The SCL mask does not catch these on its own: SCL
+is 20 m, so a 10 m pixel with zero reflectance can sit inside a 20 m SCL cell
+labelled vegetation or bare soil and pass through. Such a pixel evaluates to
+NDVI = exactly 1.0 (if red is 0) or −1.0 (if NIR is 0), which is an artefact of
+missing data, not a measurement. `scripts/process_ndvi.py` asserts that no
+value reaches those endpoints after masking, and records the number of pixels
+dropped per tile in `data/tiles/processing_log.json`.
 
 ## 7. SCL-to-10 m alignment
 SCL is delivered at 20 m while B04/B08 are 10 m. Before processing, the
@@ -87,15 +111,47 @@ Per tile and per date, on the AOI-clipped window:
 NDVI = (B08 − B04) / (B08 + B04)
 ```
 
-- Computed in float32 from the L2A uint16 reflectances (scale factor cancels
-  in the ratio, so no rescaling was needed).
-- Pixels with B08+B04 = 0 → NoData; SCL-masked pixels → NoData (-9999).
-- Valid NDVI range asserted to lie within [-1, 1] for every tile.
+- Computed in float32 directly from the stored uint16 digital numbers.
+
+  **Why that is valid for this archive specifically.** Sentinel-2 processing
+  baseline 04.00 and later apply a `BOA_ADD_OFFSET` of −1000 to the stored DN,
+  so in general reflectance is `DN × 0.0001 − 0.1` and NDVI must be computed
+  from offset-corrected reflectance. An *additive* offset does **not** cancel in
+  a normalised difference: with offset `c`, `(N−R)/(N+R+2c) ≠ (N−R)/(N+R)`. Only
+  the multiplicative 0.0001 scale factor cancels.
+
+  These scenes are baseline 05.11, but the AWS Earth Search `sentinel-cogs`
+  archive publishes the imagery with the BOA offset **already applied** — its
+  STAC items carry `earthsearch:boa_offset_applied = true`. The stored DN are
+  therefore offset-corrected already, reflectance is `DN × 0.0001` with no
+  additive term, and the scale factor alone cancels in the ratio, so the DN
+  ratio is the correct NDVI.
+
+  This was checked against the data rather than assumed. Subtracting a further
+  −1000 from these DN gives negative red reflectance over SCL-vegetation pixels
+  (median red DN 710 → −2.9 %), which is physically impossible; reading them
+  as-is gives red 7.1 % / NIR 32.4 % over vegetation and red 15.2 % / NIR 28.7 %
+  over bare soil — both textbook values.
+
+  **This is a property of this archive, not a general rule.** The same code
+  pointed at raw `.SAFE` products or the Copernicus Data Space at baseline
+  ≥ 04.00 would produce systematically wrong NDVI. Anyone reusing
+  `scripts/process_ndvi.py` against another source must check
+  `raster:bands.offset` / `earthsearch:boa_offset_applied` first and subtract
+  the offset before the ratio if it has not already been applied.
+- Pixels with B08+B04 = 0 → NoData; pixels with B04 = 0 or B08 = 0 (band
+  NoData) → NoData; SCL-masked pixels → NoData (-9999).
+- Valid NDVI range asserted to lie within [-1, 1] for every tile, and asserted
+  to exclude the degenerate ±1 endpoints that a zero band would produce.
 
 ## 9. Mosaicking and district clip
 - The four per-tile NDVI rasters of each date were mosaicked with
-  `rasterio.merge` (identical CRS/grid, so a direct merge; tiny inter-tile
-  overlaps resolved by the merge default).
+  `rasterio.merge` (identical CRS and grid, so a direct merge). Adjacent
+  Sentinel-2 MGRS tiles overlap by several kilometres, not trivially; in the
+  overlap `rasterio.merge`'s default "first" rule keeps the first non-NoData
+  value encountered. Because the overlapping tiles are from the same datatake
+  and the same orbit, the competing values are near-identical, so the choice of
+  rule is immaterial here.
 - The mosaic was then clipped to the exact Sahiwal district polygon
   (`rasterio.mask`, crop=True).
 - Final rasters: `outputs/rasters/ndvi_2025-03-27_sahiwal.tif`,

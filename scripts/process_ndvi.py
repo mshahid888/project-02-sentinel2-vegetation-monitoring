@@ -9,6 +9,17 @@ Method:
   window starts on an odd pixel.
 - SCL mask: KEEP {2 dark-area, 4 vegetation, 5 bare-soil, 6 water, 7 unclassified};
   EXCLUDE {0 nodata, 1 saturated/defective, 3 cloud-shadow, 8/9 clouds, 10 cirrus, 11 snow}.
+- Band NoData mask: Sentinel-2 L2A uses DN 0 as the band NoData value, so BOTH
+  B04 and B08 must be > 0 for a pixel to be valid. The SCL mask alone does not
+  catch these: SCL is 20 m, so a 10 m pixel whose reflectance is 0 can sit
+  inside a 20 m SCL cell labelled vegetation or bare soil and leak through.
+  A pixel with B04 = 0 and B08 > 0 evaluates to NDVI = exactly 1.0, which is an
+  artefact of missing data rather than a measurement.
+- Reflectance scaling: the AWS Earth Search "sentinel-cogs" archive publishes
+  BOA-offset-applied reflectance (STAC item property
+  earthsearch:boa_offset_applied = true), so reflectance = DN * 0.0001 with no
+  additive term and the 0.0001 factor cancels in the NDVI ratio. This is a
+  property of THIS archive, not a general rule -- see methodology.md section 8.
 - NDVI = (B08 - B04) / (B08 + B04), float32; masked pixels -> nodata (-9999).
 
 Writes: data/tiles/ndvi_<date>_<tile>.tif + data/tiles/processing_log.json
@@ -80,12 +91,18 @@ def process_tile(rec, date, tile, out_path):
         )
         s = scl10
 
-        valid = np.isin(s, list(KEEP_SCL))
+        # Sentinel-2 L2A band NoData is DN 0: require real observations in BOTH
+        # bands, not just an acceptable SCL class (see module docstring).
+        band_valid = (red > 0) & (nir > 0)
+        valid = np.isin(s, list(KEEP_SCL)) & band_valid
         denom = nir + red
         with np.errstate(divide="ignore", invalid="ignore"):
             ndvi = np.where(denom > 0, (nir - red) / denom, np.nan)
         ndvi[~valid] = np.nan
         assert np.nanmin(ndvi) >= -1.0 - 1e-6 and np.nanmax(ndvi) <= 1.0 + 1e-6, "NDVI out of range"
+        # With both bands > 0, NDVI cannot reach the degenerate +/-1 endpoints
+        # that a zero band would produce.
+        assert np.nanmax(np.abs(ndvi)) < 1.0, "degenerate NDVI (+/-1) survived the NoData mask"
 
         prof = b04.profile.copy()
         prof.update({"driver": "GTiff", "dtype": "float32", "count": 1,
@@ -98,7 +115,9 @@ def process_tile(rec, date, tile, out_path):
         return {"id": rec["id"], "date": date, "tile": tile,
                 "scl_aligned_2x": bool(aligned),
                 "window_px": [h10, w10],
-                "scl_kept_pct": round(float(100 * valid.mean()), 2),
+                "scl_kept_pct": round(float(100 * np.isin(s, list(KEEP_SCL)).mean()), 2),
+                "band_nodata_dropped_px": int((~band_valid).sum()),
+                "valid_kept_pct": round(float(100 * valid.mean()), 2),
                 "ndvi_mean": round(float(np.nanmean(ndvi)), 4),
                 "ndvi_min": round(float(np.nanmin(ndvi)), 4),
                 "ndvi_max": round(float(np.nanmax(ndvi)), 4)}

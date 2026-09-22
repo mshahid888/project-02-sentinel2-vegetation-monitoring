@@ -30,7 +30,8 @@ from 44.08% (March) to 7.23% (June).
 - `outputs/rasters/ndvi_diff_2025-06-08_minus_2025-03-27.tif` — June − March
 - `outputs/maps/*.png` — publication maps with titles, legends, attribution
 - `outputs/statistics/summary.json`, `class_distribution.json`
-- `data/tiles/processing_log.json` — per-tile QA record
+- `data/tiles/processing_log.json` — per-tile QA record (SCL kept %, band-NoData
+  pixels dropped, per-tile NDVI stats)
 
 ## Method (short version)
 
@@ -40,10 +41,12 @@ from 44.08% (March) to 7.23% (June).
 2. Full download of B04, B08 (10 m) + SCL (20 m) for every scene with a
    resume-capable chunked downloader; every file fully validated
    (`scripts/chunked_download.py`, `scripts/validate_raw.py`).
-3. Per-tile NDVI = (B08 − B04) / (B08 + B04) with SCL masking (keep classes
-   2,4,5,6,7; exclude clouds/shadows/defective/invalid). The 20 m SCL is
-   reprojected onto the exact 10 m window grid with nearest-neighbour
-   resampling — never interpolated, since it is categorical
+3. Per-tile NDVI = (B08 − B04) / (B08 + B04) with two masks: SCL classes
+   (keep 2,4,5,6,7; exclude clouds/shadows/defective/invalid) **and** the
+   Sentinel-2 band NoData value (require B04 > 0 and B08 > 0, since L2A uses
+   DN 0 for no data and a zero red band would yield a spurious NDVI of exactly
+   1.0). The 20 m SCL is reprojected onto the exact 10 m window grid with
+   nearest-neighbour resampling — never interpolated, since it is categorical
    (`scripts/process_ndvi.py`).
 4. Mosaicking of the 4 tiles per date, clipping to the GADM 4.1 district
    polygon reprojected to EPSG:32643, and the June-minus-March difference
@@ -58,19 +61,31 @@ Known limitations: `limitations.md`.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/fetch_manifest.py            # re-query STAC, writes stac_manifest.json
-python scripts/chunked_download.py data/raw/dl_half1.tsv
-python scripts/chunked_download.py data/raw/dl_half2.tsv
-python scripts/validate_raw.py              # full-read validation of all 24 files
-python scripts/process_ndvi.py              # per-tile NDVI -> data/tiles/
-python scripts/mosaic_ndvi.py               # mosaics, clip, difference, summary.json
-python scripts/class_distribution.py
-python scripts/render_maps.py
+python scripts/fetch_manifest.py     # query STAC -> data/stac_manifest.json
+                                     #            + data/sahiwal_boundary.geojson
+python scripts/download_raw.py       # 24 band files (~3.8 GB) -> data/raw/
+python scripts/validate_raw.py       # full-read validation of all 24 files
+python scripts/process_ndvi.py       # per-tile NDVI -> data/tiles/
+python scripts/mosaic_ndvi.py        # mosaics, clip, difference, summary.json
+python scripts/class_distribution.py # class + change distributions
+python scripts/render_maps.py        # the three PNG maps
 ```
 
-Raw imagery (~3.8 GB) is not stored in git; it regenerates from the recipe above.
-The exploratory notebook `notebooks/01_ndvi_overview.ipynb` reproduces the key
-statistics from the output rasters.
+Every step after `fetch_manifest.py` reads `data/stac_manifest.json`, so the
+download and the processing always refer to the same eight scenes.
+
+If the network drops long transfers, substitute
+`python scripts/chunked_download.py` for `download_raw.py`: it reads the same
+manifest but fetches each file in resumable 20 MB HTTP Range chunks, so an
+interruption costs one chunk instead of the whole file. The two are
+interchangeable and can finish each other's partial downloads.
+
+Raw imagery (~3.8 GB) is not stored in git; it regenerates from the recipe
+above. `data/stac_manifest.json` and `data/sahiwal_boundary.geojson` **are** in
+the repository, so the pipeline's scene list and study-area polygon travel with
+it. The notebook `notebooks/01_ndvi_overview.ipynb` re-derives the headline
+statistics from the output rasters and asserts they match
+`outputs/statistics/summary.json`.
 
 ## Stack
 

@@ -7,8 +7,8 @@
       "file": "ndvi_2025-03-27_sahiwal.tif",
       "n_valid": 33398938,
       "valid_pct": 43.45,
-      "min": -1.0,
-      "max": 1.0,
+      "min": -0.9879,
+      "max": 0.9997,
       "mean": 0.5139,
       "median": 0.5575,
       "std": 0.2453

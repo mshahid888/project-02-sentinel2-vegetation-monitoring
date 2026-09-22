@@ -26,9 +26,11 @@
 Raw scenes are **not** stored in the repository (~3.8 GB). To reproduce:
 1. `python scripts/fetch_manifest.py` — re-queries the STAC API and
    rewrites `data/stac_manifest.json` (asset URLs included).
-2. `python scripts/chunked_download.py data/raw/dl_half1.tsv` and
-   `... dl_half2.tsv` — downloads all 24 files with HTTP Range chunking
-   and byte-size verification against the server.
+2. `python scripts/download_raw.py` — downloads all 24 band files into
+   `data/raw/`, driven by the manifest from step 1. On links that drop long
+   transfers use `python scripts/chunked_download.py` instead: same manifest,
+   but resumable 20 MB HTTP Range chunks with byte-size verification against
+   the server. The two are interchangeable.
 3. `python scripts/validate_raw.py` — opens every file with rasterio and
    reads it fully; any truncated/misaligned file fails loudly instead of
    silently corrupting results.
