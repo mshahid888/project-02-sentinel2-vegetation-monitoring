@@ -23,20 +23,28 @@
   **SCL** (scene classification, 20 m, nearest-neighbour only — categorical).
 
 ## Retrieval reproducibility
-Raw scenes are **not** stored in the repository (~3.8 GB). To reproduce:
-1. `python scripts/fetch_manifest.py` — re-queries the STAC API and
-   rewrites `data/stac_manifest.json` (asset URLs included).
-2. `python scripts/download_raw.py` — downloads all 24 band files into
-   `data/raw/`, driven by the manifest from step 1. On links that drop long
+Raw scenes are **not** stored in the repository (~3.8 GB). The committed
+`data/stac_manifest.json` is the pinned scene list for the published results.
+To reproduce them:
+1. `python scripts/download_raw.py` — downloads all 24 band files into
+   `data/raw/`, driven by the committed manifest. On links that drop long
    transfers use `python scripts/chunked_download.py` instead: same manifest,
    but resumable 20 MB HTTP Range chunks with byte-size verification against
    the server. The two are interchangeable.
-3. `python scripts/validate_raw.py` — opens every file with rasterio and
+2. `python scripts/validate_raw.py` — opens every file with rasterio and
    reads it fully; any truncated/misaligned file fails loudly instead of
    silently corrupting results.
 
+`python scripts/fetch_manifest.py` is **not** part of reproducing the
+published run. It re-queries the STAC API and overwrites
+`data/stac_manifest.json` (and `data/sahiwal_boundary.geojson`) with a freshly
+selected manifest. It does not check the result against the pinned item IDs, so
+the new manifest may differ; restore the pinned one with
+`git checkout -- data/stac_manifest.json data/sahiwal_boundary.geojson`.
+
 ## Derived products
-- Per-tile NDVI GeoTIFFs (`data/tiles/`, intermediate, git-ignored).
+- Per-tile NDVI GeoTIFFs and `processing_log.json` (`data/tiles/`,
+  intermediate, git-ignored).
 - `outputs/rasters/ndvi_2025-03-27_sahiwal.tif`
 - `outputs/rasters/ndvi_2025-06-08_sahiwal.tif`
 - `outputs/rasters/ndvi_diff_2025-06-08_minus_2025-03-27.tif` (June − March)

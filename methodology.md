@@ -133,12 +133,24 @@ NDVI = (B08 − B04) / (B08 + B04)
   as-is gives red 7.1 % / NIR 32.4 % over vegetation and red 15.2 % / NIR 28.7 %
   over bare soil — both textbook values.
 
+  **The catalogue metadata declares an offset anyway.** The `raster:bands`
+  metadata of these items still declares `scale 0.0001` and `offset −0.1` (for
+  example on the red (B04) asset of all eight pinned items), and Earth Search's
+  documentation says a non-zero `raster:bands.offset` should be applied. For
+  these scenes that declaration does not match the pixel values: in an overview
+  of the red band of `S2A_43RBP_20250327_0_L2A`, 41.6 % of valid pixels have
+  DN < 1000, which a further −0.1 offset would turn into negative reflectance.
+  The imagery therefore already has the offset removed, and
+  `scripts/process_ndvi.py` correctly uses the scaled values without applying
+  another −0.1 correction.
+
   **This is a property of this archive, not a general rule.** The same code
   pointed at raw `.SAFE` products or the Copernicus Data Space at baseline
   ≥ 04.00 would produce systematically wrong NDVI. Anyone reusing
-  `scripts/process_ndvi.py` against another source must check
-  `raster:bands.offset` / `earthsearch:boa_offset_applied` first and subtract
-  the offset before the ratio if it has not already been applied.
+  `scripts/process_ndvi.py` against another source must establish whether the
+  offset has already been applied, and subtract it before the ratio if not.
+  As shown above, the declared `raster:bands.offset` alone is not a reliable
+  indicator; check the pixel values.
 - Pixels with B08+B04 = 0 → NoData; pixels with B04 = 0 or B08 = 0 (band
   NoData) → NoData; SCL-masked pixels → NoData (-9999).
 - Valid NDVI range asserted to lie within [-1, 1] for every tile, and asserted

@@ -3,6 +3,8 @@ rasterio==1.5.1
 geopandas==1.1.4
 pystac-client==0.9.0
 requests==2.32.5
+# The following are NOT pinned; the versions used for the published run were
+# not recorded in this repository.
 numpy
 matplotlib
 shapely
