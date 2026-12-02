@@ -64,8 +64,6 @@ decreased (Δ < −0.05), 14.97% stable, 16.83% increased.
 
 - [`presentation.pdf`](presentation.pdf) — 5-slide presentation using the three
   maps above (title, data & method, March map, June map, change map + findings).
-- [`speaker-notes.md`](speaker-notes.md) — what to say on each slide, key
-  statistics, limitations, and likely interview questions with honest answers.
 - [`README.md`](README.md) — this overview.
 
 Background reading in the repo: [`../interview-understanding.md`](../interview-understanding.md)
