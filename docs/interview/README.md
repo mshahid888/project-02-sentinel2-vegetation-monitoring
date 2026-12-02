@@ -68,36 +68,3 @@ decreased (Δ < −0.05), 14.97% stable, 16.83% increased.
 
 Background reading in the repo: [`../interview-understanding.md`](../interview-understanding.md)
 (question/answer brief) and [`../cv-entry.md`](../cv-entry.md) (factual CV entry).
-
-## How to present it (about 4 minutes)
-
-1. Objective — what was measured and why these two dates (30 sec).
-2. Data & method — Sentinel-2 L2A, bands B04/B08, NDVI formula, masking (1 min).
-3. Show the maps — March, then June, then the change map, with the numbers (1 min).
-4. What it means for agriculture — seasonal pattern, district-wide monitoring
-   without visiting every field; the same idea behind satellite-based insurance
-   intelligence (45 sec).
-5. Limitations and what I learned — say them before being asked (45 sec).
-
-## Limitations — say these honestly
-
-- Greenness monitoring only: high-NDVI pixels are *vegetated* pixels, not wheat
-  or any other crop. No crop mask, no ground truth.
-- NDVI change is not yield change, and the data alone cannot prove harvest
-  caused the drop (it is consistent with the normal Rabi harvest cycle).
-- The two dates come from two different satellites (Sentinel-2A vs Sentinel-2B);
-  a small part of the measured difference (well under 0.01) may be the instrument,
-  not the ground. No cross-sensor harmonisation was applied.
-- Only two dates — no full seasonal curve. Water pixels are kept in the
-  statistics, which inflates the "bare / very low" class.
-
-## Authorship — the honest line
-
-I designed the pipeline and the processing steps, and I verified the results
-against the data myself. I used AI tools to write code faster; my independent
-coding depth is limited and I am still learning remote sensing and GIS.
-
-## Attribution
-
-Contains modified Copernicus Sentinel data (2025), processed by the author.
-District boundary: GADM 4.1 (`NAME_3 = Sahiwal`, `GID_3 = PAK.7.6.5_1`).
